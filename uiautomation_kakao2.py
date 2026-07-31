@@ -25,12 +25,13 @@ import uiautomation as auto  # pip install uiautomation
 
 # ================= 사용자 설정 =================
 CHATROOM_NAME = "차희상"
-MESSAGE_TEXT  = "안녕하세요, 파이썬 자동 메시지입니다."
+MESSAGE_TEXT  = "아직 테스트 중 입니다."
 DEBUG = True
 VERIFY_TAIL_LINES = 30        # 전송 검증: 대화 하단 몇 줄 검사
 OPEN_SCAN_LIMIT = 500         # 리스트에서 ↓ 최대 이동 횟수
 PAGEDOWN_EVERY = 30           # 몇 번마다 PageDown(VK_NEXT) 해줄지
 BRING_TO_FRONT = True         # 디버깅 중엔 전경/복원 강제
+STRICT_CHATROOM_MATCH = True  # 못 찾으면 최상단 진입 대신 예외 발생
 # =================================================
 
 # ---- Win32 유틸 ----
@@ -250,7 +251,7 @@ def _send_enter_variants(hwnd, via_root=None):
         try:
             ctrl.SetFocus(); time.sleep(0.03)
         except: pass
-        for keys in ['^({ENTER})', '{Ctrl}{Enter}', '{Enter}']:
+        for keys in ['{ENTER}', '{Ctrl}{Enter}', '{Enter}']:
             try:
                 auto.SendKeys(keys, waitTime=0.01)
                 _log(f"[send-try] UIA SendKeys: {keys}")
@@ -317,14 +318,22 @@ def open_chatroom(name):
                 out.append((win32gui.GetWindowText(h) or "", h))
         return out
     list_hwnd = 0
+    list_title = ""
     for t,h in _lists(wnd2)+_lists(child):
-        if "SearchListCtrl" in t: list_hwnd=h; break
+        if "SearchListCtrl" in t:
+            list_hwnd=h
+            list_title=t
+            break
     if not list_hwnd:
         for t,h in _lists(wnd2)+_lists(child):
-            if "ChatRoomListCtrl" in t: list_hwnd=h; break
+            if "ChatRoomListCtrl" in t:
+                list_hwnd=h
+                list_title=t
+                break
     if not list_hwnd:
         lst=_lists(child)
-        if lst: list_hwnd=lst[0][1]
+        if lst:
+            list_title, list_hwnd = lst[0]
     if not list_hwnd: raise Exception("채팅 리스트 컨트롤 없음")
 
     # 리스트에 포커스 강제: UIA SetFocus + 실제 클릭
@@ -376,7 +385,20 @@ def open_chatroom(name):
             time.sleep(0.03)
 
     if not found:
-        _log("[open_chatroom] 대상 못 찾음 → 최상단 입장 시도")
+        message = f"[open_chatroom] 대상 '{target}' 을(를) 찾지 못했습니다."
+        # 검색 결과 전용 리스트라면 포커스 이름을 못 읽더라도 첫 검색 결과는
+        # 안전하게 여는 편이 실제 사용성에 더 가깝다.
+        if "SearchListCtrl" in list_title:
+            _log(message, "검색 결과 첫 항목으로 진입합니다.")
+            PostKeyEx(list_hwnd, win32con.VK_HOME, [])
+            time.sleep(0.05)
+            PostKeyEx(list_hwnd, win32con.VK_RETURN, [])
+            time.sleep(0.6)
+            return
+        if STRICT_CHATROOM_MATCH:
+            _log(message, "검색 결과 리스트가 아니므로 진입을 중단합니다.")
+            raise Exception(message)
+        _log(message, "최상단 입장 시도")
         PostKeyEx(list_hwnd, win32con.VK_HOME, [])
         time.sleep(0.05)
         PostKeyEx(list_hwnd, win32con.VK_RETURN, [])
